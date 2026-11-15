@@ -2,110 +2,280 @@ import pandas as pd
 import numpy as np
 import cvxpy as cp
 
-def load_data(csv_path='nifty50_historical_data.csv'):
-    """Loads raw Nifty 50 historical data."""
-    df = pd.read_csv(csv_path)
-    return df[['Date', 'Ticker', 'Daily_Return', 'Sector']]
 
-def solve_single_optimization(returns_df, base_constraints, objective, w, risk_free_rate, manual_target_return):
-    """Helper solver function that runs the Sharpe scan or manual target solve."""
+def load_data(csv_path="nifty50_historical_data.csv"):
+    """Load historical Nifty 50 data."""
+    df = pd.read_csv(csv_path)
+    return df[["Date", "Ticker", "Daily_Return", "Sector"]]
+
+
+def solve_single_optimization(
+    returns_df,
+    base_constraints,
+    objective,
+    w,
+    risk_free_rate,
+    manual_target_return,
+    brokerage_fee=0.0,
+    stock_indicator=None
+):
+    """Solve the minimum-risk portfolio optimization problem."""
+
     target_to_use = manual_target_return
     best_sharpe = None
 
+    # Automatic Sharpe ratio target selection
     if manual_target_return is None:
+
         test_targets = np.linspace(0.10, 0.30, 21)
         best_sharpe = -1
         target_to_use = 0
 
         for target in test_targets:
-            constraints = base_constraints + [returns_df.mean().values * 252 @ w >= target]
+
+            gross_return = returns_df.mean().values * 252 @ w
+
+            if stock_indicator is not None:
+                net_return = gross_return - brokerage_fee * cp.sum(stock_indicator)
+            else:
+                net_return = gross_return
+
+            constraints = base_constraints + [net_return >= target]
+
             prob = cp.Problem(objective, constraints)
+
             try:
-                # Force CPLEX solver for both QP and MIQP
                 prob.solve(solver=cp.CPLEX, verbose=False)
-                if prob.status == 'optimal':
+
+                if prob.status == "optimal":
+
                     volatility = np.sqrt(prob.value * 2)
-                    sharpe = (target - risk_free_rate) / volatility
+
+                    sharpe = (
+                        (target - risk_free_rate) / volatility
+                        if volatility > 0
+                        else 0.0
+                    )
+
                     if sharpe > best_sharpe:
                         best_sharpe = sharpe
                         target_to_use = target
-            except:
-                pass
+
+            except cp.error.SolverError:
+                continue
 
         if target_to_use == 0:
-            return {"status": "error", "message": "Infeasible target selection."}
+            return {
+                "status": "error",
+                "message": "Infeasible target selection."
+            }
 
-    final_constraints = base_constraints + [returns_df.mean().values * 252 @ w >= target_to_use]
+    # Solve using selected target return
+    gross_return = returns_df.mean().values * 252 @ w
+
+    if stock_indicator is not None:
+        net_return = gross_return - brokerage_fee * cp.sum(stock_indicator)
+    else:
+        net_return = gross_return
+
+    final_constraints = base_constraints + [
+        net_return >= target_to_use
+    ]
+
     final_problem = cp.Problem(objective, final_constraints)
 
     try:
         final_problem.solve(solver=cp.CPLEX, verbose=False)
+
     except cp.error.SolverError:
-        return {"status": "error", "message": "Solver Error. CPLEX is required."}
-
-    if final_problem.status == 'optimal':
-        chosen_stocks = {}
-        for ticker, weight in zip(returns_df.columns, w.value):
-            if weight > 0.0001:
-                chosen_stocks[ticker] = float(round(weight * 100, 2))
-
         return {
-            "status": "success",
-            "type": "Auto-Sharpe" if manual_target_return is None else "Manual",
-            "target_return_used": float(round(target_to_use * 100, 2)),
-            "max_sharpe_ratio": float(round(best_sharpe, 4)) if best_sharpe is not None and best_sharpe != -1 else "N/A",
-            "risk_variance": float(round(final_problem.value * 2, 5)),
-            "portfolio": chosen_stocks
+            "status": "error",
+            "message": "Solver Error. CPLEX is required."
         }
-    else:
-        return {"status": "error", "message": f"Infeasible at {target_to_use*100}% return."}
 
-def generate_portfolio(df, current_date, window_years, K, allowed_sectors, manual_target_return=None, mode="both"):
+    if final_problem.status != "optimal":
+        return {
+            "status": "error",
+            "message": f"Infeasible at {target_to_use * 100}% return."
+        }
+
+    # Extract stock allocations
+    chosen_stocks = {}
+
+    for ticker, weight in zip(returns_df.columns, w.value):
+
+        if weight > 0.0001:
+            chosen_stocks[ticker] = float(round(weight * 100, 2))
+    
+    gross_expected_return = float(
+        returns_df.mean().values @ w.value * 252
+    )
+
+    num_stocks = len(chosen_stocks)
+
+    total_fees = (
+        brokerage_fee * num_stocks
+        if stock_indicator is not None
+        else 0.0
+)
+
+    expected_return = gross_expected_return - total_fees
+
+    risk_variance = float(final_problem.value * 2)
+    volatility = float(np.sqrt(max(risk_variance, 0)))
+
+    sharpe_ratio = (
+    (expected_return - risk_free_rate) / volatility
+    if volatility > 0
+    else 0.0
+)
+
+    return {
+    "status": "success",
+    "type": "Auto-Sharpe" if manual_target_return is None else "Manual",
+    "target_return_used": float(round(target_to_use * 100, 2)),
+    "expected_return": expected_return,
+    "gross_expected_return": gross_expected_return,
+    "volatility": volatility,
+    "total_fees": total_fees,
+    "num_stocks": num_stocks,
+    "max_sharpe_ratio": float(round(sharpe_ratio, 4)),
+    "risk_variance": float(round(risk_variance, 5)),
+    "portfolio": chosen_stocks
+}
+
+def generate_portfolio(
+    df,
+    current_date,
+    window_years,
+    K,
+    allowed_sectors,
+    manual_target_return=None,
+    mode="both",
+    start_date=None,
+    brokerage_fee=0.0
+):
     """
     Quantitative Portfolio Optimization Engine.
-    Supports mode="easy" (Unconstrained QP), mode="hard" (MIQP with K & Sectors), 
-    or mode="both" (returns both for comparison on frontend).
+
+    mode="easy": Unconstrained QP.
+    mode="hard": MIQP with maximum stock count and sector restrictions.
+    mode="both": Returns both optimization results.
     """
+
     risk_free_rate = 0.07
 
-    # 1. TIME TRAVEL: Slice dataset based on requested date window
-    end_date_dt = pd.to_datetime(current_date)
-    start_date_dt = end_date_dt - pd.DateOffset(years=window_years)
+    # ----------------------------------
+    # 1. FILTER HISTORICAL DATE RANGE
+    # ----------------------------------
 
-    df_dates = pd.to_datetime(df['Date']).dt.tz_localize(None)
-    mask = (df_dates >= start_date_dt) & (df_dates <= end_date_dt)
-    training_df = df.loc[mask]
+    end_date_dt = pd.to_datetime(current_date)
+
+    if start_date is not None:
+        start_date_dt = pd.to_datetime(start_date)
+    else:
+        start_date_dt = (
+            end_date_dt - pd.DateOffset(years=window_years)
+        )
+
+    df_dates = pd.to_datetime(df["Date"], errors="coerce",utc=True).dt.tz_localize(None)
+
+    mask = (
+        (df_dates >= start_date_dt) &
+        (df_dates <= end_date_dt)
+    )
+
+    training_df = df.loc[mask].copy()
 
     if training_df.empty:
-        return {"status": "error", "message": "No data available for this date range."}
+        return {
+            "status": "error",
+            "message": "No data available for this date range."
+        }
 
-    sector_map = dict(zip(training_df['Ticker'], training_df['Sector']))
-    returns_df = training_df.pivot(index='Date', columns='Ticker', values='Daily_Return').dropna()
+    # ----------------------------------
+    # 2. PREPARE RETURNS DATA
+    # ----------------------------------
 
+    sector_map = (
+        training_df.drop_duplicates("Ticker")
+        .set_index("Ticker")["Sector"]
+        .to_dict()
+    )
+
+    returns_df = (
+        training_df.pivot(
+            index="Date",
+            columns="Ticker",
+            values="Daily_Return"
+        )
+        .dropna()
+    )
+
+    if returns_df.empty or len(returns_df.columns) == 0:
+        return {
+            "status": "error",
+            "message": "Insufficient historical return data."
+        }
+
+    # Annualized expected returns and covariance
     mu = returns_df.mean() * 252
     Sigma = returns_df.cov() * 252
+
     N = len(mu)
 
-    response = {"status": "success"}
+    # ----------------------------------
+    # 3. PREPARE RESPONSE
+    # ----------------------------------
 
-    # 2. EASY VERSION (Continuous QP - No K, No Sector restrictions)
+    response = {
+        "status": "success"
+    }
+
+    # ----------------------------------
+    # 4. EASY VERSION - QP
+    # ----------------------------------
+
     if mode in ["easy", "both"]:
+
         w_easy = cp.Variable(N)
+
         risk_easy = cp.quad_form(w_easy, Sigma.values)
+
         obj_easy = cp.Minimize(0.5 * risk_easy)
-        base_constraints_easy = [cp.sum(w_easy) == 1, w_easy >= 0]
-        
+        brokerage_fee=0.0
+        stock_indicator=None
+        base_constraints_easy = [
+            cp.sum(w_easy) == 1,
+            w_easy >= 0
+        ]
+
         easy_result = solve_single_optimization(
-            returns_df, base_constraints_easy, obj_easy, w_easy, risk_free_rate, manual_target_return
+            returns_df,
+            base_constraints_easy,
+            obj_easy,
+            w_easy,
+            risk_free_rate,
+            manual_target_return
         )
+
         response["easy_version"] = easy_result
 
-    # 3. HARD VERSION (MIQP - Enforces K stocks max & Allowed Sectors)
+    # ----------------------------------
+    # 5. HARD VERSION - MIQP
+    # ----------------------------------
+
     if mode in ["hard", "both"]:
+
         w_hard = cp.Variable(N)
+
         y_hard = cp.Variable(N, boolean=True)
+
         risk_hard = cp.quad_form(w_hard, Sigma.values)
+
         obj_hard = cp.Minimize(0.5 * risk_hard)
+        brokerage_fee=brokerage_fee,
+        stock_indicator=y_hard
 
         base_constraints_hard = [
             cp.sum(w_hard) == 1,
@@ -114,14 +284,25 @@ def generate_portfolio(df, current_date, window_years, K, allowed_sectors, manua
             cp.sum(y_hard) <= K
         ]
 
+        # Restrict stocks to selected sectors
         for idx, ticker in enumerate(returns_df.columns):
-            stock_sector = sector_map.get(ticker, '')
+
+            stock_sector = sector_map.get(ticker, "")
+
             if stock_sector not in allowed_sectors:
-                base_constraints_hard.append(y_hard[idx] == 0)
+                base_constraints_hard.append(
+                    y_hard[idx] == 0
+                )
 
         hard_result = solve_single_optimization(
-            returns_df, base_constraints_hard, obj_hard, w_hard, risk_free_rate, manual_target_return
+            returns_df,
+            base_constraints_hard,
+            obj_hard,
+            w_hard,
+            risk_free_rate,
+            manual_target_return
         )
+
         response["hard_version"] = hard_result
 
     return response

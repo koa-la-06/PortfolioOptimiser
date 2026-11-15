@@ -1,40 +1,330 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from typing import List, Optional
+import pandas as pd
+import numpy as np
+
 from portfolio_engine import load_data, generate_portfolio
 
 app = FastAPI()
 
-# Enable CORS so your friend's frontend can communicate with your backend
+
+# ==========================================
+# 1. CORS CONFIGURATION
+# ==========================================
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=[
+        "http://127.0.0.1:5173",
+        "http://localhost:5173"
+    ],
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-# Load historical data once when the server boots up
-df_global = load_data('nifty50_historical_data.csv')
 
-# Define the input schema expected from the frontend
+# ==========================================
+# 2. LOAD HISTORICAL DATA
+# ==========================================
+
+df_global = load_data("nifty50_historical_data.csv")
+
+
+# Normalize dataset dates once
+df_global["Date"] = pd.to_datetime(
+    df_global["Date"],
+    errors="coerce",
+    utc=True
+).dt.tz_localize(None)
+
+
+# ==========================================
+# 3. METADATA ENDPOINT
+# ==========================================
+
+@app.get("/api/meta")
+def get_metadata():
+
+    dates = df_global["Date"].dropna()
+
+    if dates.empty:
+        raise HTTPException(
+            status_code=500,
+            detail="No valid dates found in historical dataset."
+        )
+
+    sector_counts = (
+        df_global.groupby("Sector")["Ticker"]
+        .nunique()
+        .reset_index()
+    )
+
+    sectors = [
+        {
+            "name": row["Sector"],
+            "stock_count": int(row["Ticker"])
+        }
+        for _, row in sector_counts.iterrows()
+    ]
+
+    return {
+        "min_date": dates.min().strftime("%Y-%m-%d"),
+        "max_date": dates.max().strftime("%Y-%m-%d"),
+        "total_stocks": int(df_global["Ticker"].nunique()),
+        "sectors": sectors
+    }
+
+
+# ==========================================
+# 4. FRONTEND REQUEST SCHEMA
+# ==========================================
+
 class PortfolioRequest(BaseModel):
-    current_date: str
-    window_years: int
-    K: int
-    allowed_sectors: List[str]
-    manual_target_return: Optional[float] = None
-    mode: Optional[str] = "both"  # Accepts "easy", "hard", or "both"
+
+    model: str
+    start_date: str
+    end_date: str
+    target_return: float
+
+    max_stocks: Optional[int] = None
+
+    sectors: List[str] = Field(default_factory=list)
+
+    brokerage_fee: Optional[float] = 0.0
+
+
+# ==========================================
+# 5. OPTIMIZATION ENDPOINT
+# ==========================================
 
 @app.post("/api/optimize")
 def optimize_endpoint(req: PortfolioRequest):
-    return generate_portfolio(
-        df=df_global,
-        current_date=req.current_date,
-        window_years=req.window_years,
-        K=req.K,
-        allowed_sectors=req.allowed_sectors,
-        manual_target_return=req.manual_target_return,
-        mode=req.mode
+
+    print("\n========== OPTIMIZATION DEBUG ==========")
+    print("Model:", req.model)
+    print("Start date:", req.start_date)
+    print("End date:", req.end_date)
+    print("Target return:", req.target_return)
+    print("Maximum stocks:", req.max_stocks)
+    print("Selected sectors:", req.sectors)
+
+    # Validate model
+    if req.model not in ["easy", "hard"]:
+        raise HTTPException(
+            status_code=400,
+            detail="Model must be easy or hard."
+        )
+
+    # Validate maximum stocks
+    if req.model == "hard" and (
+        req.max_stocks is None or req.max_stocks < 1
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="A valid maximum stock count is required."
+        )
+
+    # Validate dates
+    try:
+        start = pd.to_datetime(
+            req.start_date, utc=True
+        ).tz_localize(None)
+
+        end = pd.to_datetime(
+            req.end_date, utc=True
+        ).tz_localize(None)
+
+    except (ValueError, TypeError):
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid date format."
+        )
+
+    if start >= end:
+        raise HTTPException(
+            status_code=400,
+            detail="Start date must be before end date."
+        )
+
+    available_dates = df_global["Date"].dropna()
+
+    if available_dates.empty:
+        raise HTTPException(
+            status_code=500,
+            detail="No valid dates in historical dataset."
+        )
+
+    if (
+        start < available_dates.min()
+        or end > available_dates.max()
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="Selected dates are outside the available data range."
+        )
+
+    # Validate selected sectors for hard model
+    if req.model == "hard" and not req.sectors:
+        raise HTTPException(
+            status_code=400,
+            detail="Select at least one sector."
+        )
+
+    print("Date validation passed.")
+    print("Starting portfolio optimizer...")
+
+    # ======================================
+    # 6. RUN PORTFOLIO OPTIMIZATION
+    # ======================================
+
+    try:
+        raw_result = generate_portfolio(
+            df=df_global,
+            current_date=req.end_date,
+            window_years=5,
+            K=req.max_stocks or df_global["Ticker"].nunique(),
+            allowed_sectors=req.sectors,
+            manual_target_return=req.target_return,
+            mode=req.model,
+            start_date=req.start_date
+        )
+
+    except Exception as exc:
+        print("OPTIMIZER EXCEPTION:", repr(exc))
+
+        raise HTTPException(
+            status_code=500,
+            detail="An unexpected error occurred during optimization."
+        )
+
+    print("RAW OPTIMIZER RESULT:", raw_result)
+
+    if raw_result.get("status") != "success":
+        raise HTTPException(
+            status_code=400,
+            detail=raw_result.get(
+                "message", "Portfolio optimization failed."
+            )
+        )
+
+    # Select Easy or Hard result
+    result_key = f"{req.model}_version"
+    result = raw_result.get(result_key)
+
+    if result is None:
+        raise HTTPException(
+            status_code=500,
+            detail="Optimization result was not generated."
+        )
+
+    if result.get("status") != "success":
+        print("OPTIMIZATION ERROR:", result)
+
+        raise HTTPException(
+            status_code=400,
+            detail=result.get(
+                "message", "Optimization failed."
+            )
+        )
+
+    # ======================================
+    # 7. CONVERT PORTFOLIO ALLOCATIONS
+    # ======================================
+
+    portfolio = result["portfolio"]
+
+    sector_map = (
+        df_global.drop_duplicates("Ticker")
+        .set_index("Ticker")["Sector"]
+        .to_dict()
     )
+
+    allocations = [
+        {
+            "ticker": ticker,
+            "sector": sector_map.get(ticker, "Unknown"),
+            "weight": float(weight) / 100
+        }
+        for ticker, weight in portfolio.items()
+    ]
+
+    # ======================================
+    # 8. CALCULATE SECTOR WEIGHTS
+    # ======================================
+
+    sector_totals = {}
+
+    for stock in allocations:
+        sector = stock["sector"]
+
+        sector_totals[sector] = (
+            sector_totals.get(sector, 0)
+            + stock["weight"]
+        )
+
+    sector_weights = [
+        {
+            "sector": sector,
+            "weight": float(weight)
+        }
+        for sector, weight in sector_totals.items()
+    ]
+
+    # ======================================
+    # 9. PORTFOLIO METRICS
+    # ======================================
+
+    expected_return = float(result["expected_return"])
+
+    volatility = float(
+        result.get(
+            "volatility",
+            np.sqrt(result["risk_variance"])
+        )
+    )
+
+    sharpe_ratio = float(result["max_sharpe_ratio"])
+
+    # ======================================
+    # 10. TRADING DAYS
+    # ======================================
+
+    trading_days = df_global.loc[
+        (df_global["Date"] >= start)
+        & (df_global["Date"] <= end),
+        "Date"
+    ].nunique()
+
+    # ======================================
+    # 11. RESPONSE TO REACT
+    # ======================================
+
+    return {
+        "model": req.model,
+
+        "period": {
+            "start": req.start_date,
+            "end": req.end_date,
+            "trading_days": int(trading_days)
+        },
+
+        "allocations": allocations,
+
+        "sector_weights": sector_weights,
+
+        "metrics": {
+            "expected_return": expected_return,
+            "volatility": volatility,
+            "sharpe_ratio": sharpe_ratio,
+            "total_fees": (
+            float(result["total_fees"])
+                if req.model == "hard"
+                else None),
+            "num_stocks": len(allocations),
+            "solver_status": "optimal",
+            "solve_time_ms": 0
+        }
+    }
