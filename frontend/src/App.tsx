@@ -52,6 +52,7 @@ const defaultFormState = (meta: MetaResponse): OptimizeFormValues => {
     model: 'hard',
     fromDate: dates.fromDate,
     toDate: dates.toDate,
+    autoSharpe: true,
     targetReturn: DEFAULT_TARGET_RETURN,
     maxStocks: DEFAULT_MAX_STOCKS,
     sectors: meta.sectors.map((sector) => sector.name),
@@ -107,6 +108,7 @@ function App() {
 
   const { watch, setValue, reset, trigger, formState } = form
   const selectedModel = watch('model')
+  const autoSharpe = watch('autoSharpe')
   const selectedSectors = watch('sectors')
   const fromDate = watch('fromDate')
   const toDate = watch('toDate')
@@ -219,7 +221,7 @@ function App() {
       ['Sharpe ratio', String(result.metrics.sharpe_ratio)],
       ['Total fees', result.metrics.total_fees === null ? 'n/a' : formatPercent(result.metrics.total_fees)],
       ['Stocks held', String(result.metrics.num_stocks)],
-      ['Target return', `${watch('targetReturn')}%`],
+      ['Target return', watch('autoSharpe') ? 'Auto-Sharpe' : `${watch('targetReturn')}%`],
       ['K', String(watch('maxStocks'))],
       ['Sectors', watch('sectors').join('; ') || '—'],
       ['Brokerage fee', `${watch('brokerageFee')}%`],
@@ -245,7 +247,7 @@ function App() {
     doc.text(`Model: ${formatModelName(result.model)}`, 14, 28)
     doc.text(`Period: ${formatDate(result.period.start)} – ${formatDate(result.period.end)}`, 14, 34)
     doc.text(`Trading days: ${result.period.trading_days}`, 14, 40)
-    doc.text(`Target return: ${watch('targetReturn')}%`, 110, 28)
+    doc.text(`Target return: ${watch('autoSharpe') ? 'Auto-Sharpe' : `${watch('targetReturn')}%`}`, 110, 28)
     doc.text(`K: ${watch('maxStocks')}`, 110, 34)
     doc.text(`Fee: ${watch('brokerageFee')}%`, 110, 40)
 
@@ -379,32 +381,62 @@ function App() {
               </div>
 
               <div>
-                <div className="mb-2 flex items-center justify-between gap-3">
-                  <label className="block text-sm font-medium text-[var(--text)]">Target annual return</label>
-                  <span className="rounded-full bg-indigo-500/10 px-2 py-1 text-xs font-medium text-indigo-500">{watch('targetReturn')}%</span>
+                <label className="mb-2 block text-sm font-medium text-[var(--text)]">Return optimization mode</label>
+                <div className="mb-3 flex rounded-xl border border-[var(--border)] bg-[var(--bg)] p-1">
+                  <button
+                    type="button"
+                    onClick={() => setValue('autoSharpe', true, { shouldValidate: true })}
+                    className={`flex-1 rounded-lg px-3 py-2 text-xs font-medium transition ${
+                      autoSharpe ? 'bg-indigo-500 text-white shadow-sm' : 'text-[var(--muted)] hover:text-[var(--text)]'
+                    }`}
+                  >
+                    Optimal (Max Sharpe)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setValue('autoSharpe', false, { shouldValidate: true })}
+                    className={`flex-1 rounded-lg px-3 py-2 text-xs font-medium transition ${
+                      !autoSharpe ? 'bg-indigo-500 text-white shadow-sm' : 'text-[var(--muted)] hover:text-[var(--text)]'
+                    }`}
+                  >
+                    Manual target
+                  </button>
                 </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={50}
-                  step={0.5}
-                  value={watch('targetReturn')}
-                  onChange={(event) => setValue('targetReturn', Number(event.target.value), { shouldValidate: true })}
-                  className="h-2 w-full accent-indigo-500"
-                />
-                <div className="mt-3 flex items-center gap-3">
-                  <input
-                    type="number"
-                    min={0}
-                    max={50}
-                    step={0.5}
-                    value={watch('targetReturn')}
-                    onChange={(event) => setValue('targetReturn', Number(event.target.value), { shouldValidate: true })}
-                    className="w-24 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--text)] outline-none focus:border-indigo-500"
-                  />
-                  <span className="text-xs text-[var(--muted)]">% per year</span>
-                </div>
-                <p className="mt-2 text-xs text-[var(--muted)]">Minimum-risk portfolio that achieves at least this return.</p>
+
+                {autoSharpe ? (
+                  <p className="text-xs text-[var(--muted)]">
+                    Automatically searches the efficient frontier (10%–30%) to maximize the portfolio Sharpe ratio.
+                  </p>
+                ) : (
+                  <>
+                    <div className="mb-2 flex items-center justify-between gap-3">
+                      <label className="block text-sm font-medium text-[var(--text)]">Target annual return</label>
+                      <span className="rounded-full bg-indigo-500/10 px-2 py-1 text-xs font-medium text-indigo-500">{watch('targetReturn')}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={50}
+                      step={0.5}
+                      value={watch('targetReturn')}
+                      onChange={(event) => setValue('targetReturn', Number(event.target.value), { shouldValidate: true })}
+                      className="h-2 w-full accent-indigo-500"
+                    />
+                    <div className="mt-3 flex items-center gap-3">
+                      <input
+                        type="number"
+                        min={0}
+                        max={50}
+                        step={0.5}
+                        value={watch('targetReturn')}
+                        onChange={(event) => setValue('targetReturn', Number(event.target.value), { shouldValidate: true })}
+                        className="w-24 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--text)] outline-none focus:border-indigo-500"
+                      />
+                      <span className="text-xs text-[var(--muted)]">% per year</span>
+                    </div>
+                    <p className="mt-2 text-xs text-[var(--muted)]">Minimum-risk portfolio that achieves at least this return.</p>
+                  </>
+                )}
               </div>
 
               <div className={selectedModel === 'easy' ? 'opacity-60' : ''}>

@@ -6,6 +6,7 @@ export const optimizeFormSchema = (meta: { min_date: string; max_date: string })
     model: z.enum(['easy', 'hard']),
     fromDate: z.string().min(1, 'Select a start date.'),
     toDate: z.string().min(1, 'Select an end date.'),
+    autoSharpe: z.boolean(),
     targetReturn: z.number().min(0).max(50),
     maxStocks: z.number().int().min(1),
     sectors: z.array(z.string()).min(1, 'Select at least one sector.'),

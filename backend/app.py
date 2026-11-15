@@ -87,7 +87,7 @@ class PortfolioRequest(BaseModel):
     model: str
     start_date: str
     end_date: str
-    target_return: float
+    target_return: Optional[float] = None
 
     max_stocks: Optional[int] = None
 

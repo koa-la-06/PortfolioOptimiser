@@ -4,6 +4,7 @@ export interface FormValues {
   model: ModelType
   fromDate: string
   toDate: string
+  autoSharpe: boolean
   targetReturn: number
   maxStocks: number
   sectors: string[]
@@ -15,7 +16,7 @@ export const toApiRequest = (values: FormValues): OptimizeRequest => {
     model: values.model,
     start_date: values.fromDate,
     end_date: values.toDate,
-    target_return: values.targetReturn / 100,
+    target_return: values.autoSharpe ? null : values.targetReturn / 100,
   }
 
   if (values.model === 'hard') {

@@ -16,7 +16,7 @@ export interface OptimizeRequest {
   model: ModelType
   start_date: string
   end_date: string
-  target_return: number
+  target_return: number | null
   max_stocks?: number
   sectors?: string[]
   brokerage_fee?: number
