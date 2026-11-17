@@ -5,6 +5,14 @@ import { mockMeta, mockOptimizeResponse } from './mock'
 const isMockMode = import.meta.env.VITE_USE_MOCK === 'true'
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000'
 
+const safeJson = async (response: Response) => {
+  try {
+    return await response.json()
+  } catch {
+    return {}
+  }
+}
+
 export async function fetchMeta(): Promise<MetaResponse> {
   if (isMockMode) {
     await new Promise((resolve) => setTimeout(resolve, 500))
@@ -13,7 +21,9 @@ export async function fetchMeta(): Promise<MetaResponse> {
 
   const response = await fetch(`${API_BASE_URL}/api/meta`)
   if (!response.ok) {
-    throw new ApiError('NETWORK', 'Unable to load portfolio metadata.')
+    const body = await safeJson(response)
+    const message = body?.detail || 'Unable to load portfolio metadata.'
+    throw new ApiError('NETWORK', message)
   }
 
   return response.json()
@@ -40,7 +50,7 @@ export async function optimizePortfolio(payload: Record<string, unknown>): Promi
   })
 
   if (!response.ok) {
-    const errorBody = await response.json().catch(() => ({}))
+    const errorBody = await safeJson(response)
     const code = (errorBody?.detail?.code as ApiErrorCode) || 'NETWORK'
     const message = errorBody?.detail?.message || 'The optimizer could not complete this request.'
     throw new ApiError(code, message)

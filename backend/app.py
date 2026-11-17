@@ -4,6 +4,7 @@ from pydantic import BaseModel, Field
 from typing import List, Optional
 import pandas as pd
 import numpy as np
+import uvicorn
 
 from portfolio_engine import load_data, generate_portfolio
 
@@ -16,10 +17,7 @@ app = FastAPI()
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://127.0.0.1:5173",
-        "http://localhost:5173"
-    ],
+    allow_origin_regex=r"https?://(localhost|127\.0\.0\.1|0\.0\.0\.0)(:\d+)?",
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -30,6 +28,7 @@ app.add_middleware(
 # 2. LOAD HISTORICAL DATA
 # ==========================================
 
+
 df_global = load_data("nifty50_historical_data.csv")
 
 
@@ -39,6 +38,11 @@ df_global["Date"] = pd.to_datetime(
     errors="coerce",
     utc=True
 ).dt.tz_localize(None)
+
+
+@app.get("/api/health")
+def health_check():
+    return {"status": "ok", "service": "portfolio-optimizer"}
 
 
 # ==========================================
@@ -328,3 +332,13 @@ def optimize_endpoint(req: PortfolioRequest):
             "solve_time_ms": 0
         }
     }
+
+
+if __name__ == "__main__":
+    import os
+
+    # Get port from environment variable or use default 8000
+    port = int(os.environ.get("PORT", 8000))
+
+    # Run the app
+    uvicorn.run(app, host="0.0.0.0", port=port)
