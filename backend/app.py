@@ -161,14 +161,15 @@ def optimize_endpoint(req: PortfolioRequest):
             detail="No valid dates in historical dataset."
         )
 
-    if (
-        start < available_dates.min()
-        or end > available_dates.max()
-    ):
+    if end < available_dates.min() or start > available_dates.max():
         raise HTTPException(
             status_code=400,
-            detail="Selected dates are outside the available data range."
+            detail="Selected dates have no overlap with the available data range."
         )
+
+    # Clamp to dataset boundaries so broad date ranges automatically use all available years
+    start = max(start, available_dates.min())
+    end = min(end, available_dates.max())
 
     # Validate selected sectors for hard model
     if req.model == "hard" and not req.sectors:
@@ -186,15 +187,15 @@ def optimize_endpoint(req: PortfolioRequest):
 
     try:
         raw_result = generate_portfolio(
-            df=df_global,
-            current_date=req.end_date,
-            window_years=5,
-            K=req.max_stocks or df_global["Ticker"].nunique(),
-            allowed_sectors=req.sectors,
-            manual_target_return=req.target_return,
-            mode=req.model,
-            start_date=req.start_date
-        )
+         df=df_global,
+         current_date=end.strftime("%Y-%m-%d"),
+         window_years=5,
+         K=req.max_stocks or df_global["Ticker"].nunique(),
+         allowed_sectors=req.sectors,
+         manual_target_return=req.target_return,
+         mode=req.model,
+         start_date=start.strftime("%Y-%m-%d")
+     )
 
     except Exception as exc:
         print("OPTIMIZER EXCEPTION:", repr(exc))

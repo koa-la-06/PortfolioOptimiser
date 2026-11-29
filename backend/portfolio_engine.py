@@ -203,14 +203,12 @@ def generate_portfolio(
         .to_dict()
     )
 
-    returns_df = (
-        training_df.pivot(
-            index="Date",
-            columns="Ticker",
-            values="Daily_Return"
-        )
-        .dropna()
-    )
+    returns_df = training_df.pivot(
+    index="Date",
+    columns="Ticker",
+    values="Daily_Return"
+)
+    returns_df = returns_df.dropna(axis=1, how="all")
 
     if returns_df.empty or len(returns_df.columns) == 0:
         return {
@@ -220,7 +218,13 @@ def generate_portfolio(
 
     # Annualized expected returns and covariance
     mu = returns_df.mean() * 252
-    Sigma = returns_df.cov() * 252
+    Sigma_df = returns_df.cov(min_periods=252).fillna(0.0) * 252
+
+    Sigma_mat = 0.5 * (Sigma_df.values + Sigma_df.values.T)
+    eigvals, eigvecs = np.linalg.eigh(Sigma_mat)
+    eigvals = np.maximum(eigvals, 1e-8)
+    Sigma_psd = eigvecs @ np.diag(eigvals) @ eigvecs.T
+    Sigma_psd = 0.5 * (Sigma_psd + Sigma_psd.T)
 
     N = len(mu)
 
@@ -240,7 +244,7 @@ def generate_portfolio(
 
         w_easy = cp.Variable(N)
 
-        risk_easy = cp.quad_form(w_easy, Sigma.values)
+        risk_easy = cp.quad_form(w_easy, Sigma_psd)
 
         obj_easy = cp.Minimize(0.5 * risk_easy)
         brokerage_fee=0.0
@@ -271,7 +275,7 @@ def generate_portfolio(
 
         y_hard = cp.Variable(N, boolean=True)
 
-        risk_hard = cp.quad_form(w_hard, Sigma.values)
+        risk_hard = cp.quad_form(w_hard, Sigma_psd)
 
         obj_hard = cp.Minimize(0.5 * risk_hard)
         brokerage_fee=brokerage_fee,
