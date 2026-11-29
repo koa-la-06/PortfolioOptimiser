@@ -70,7 +70,7 @@ const defaultFormState = (meta: MetaResponse): OptimizeFormValues => {
 const friendlyError = (code?: ApiErrorCode | null, message?: string) => {
   switch (code) {
     case 'INFEASIBLE':
-      return 'No portfolio satisfies these constraints. Try lowering the target return, raising K, or selecting more sectors.'
+      return 'Infeasible portfolio: no portfolio satisfies these constraints. Try lowering the target return, raising K, or selecting more sectors.'
     case 'INSUFFICIENT_DATA':
       return 'Not enough data in this date range. Try a longer period.'
     case 'NETWORK':
