@@ -97,7 +97,7 @@ class PortfolioRequest(BaseModel):
 
     sectors: List[str] = Field(default_factory=list)
 
-    brokerage_fee: Optional[float] = 0.0
+    brokerage_fee: Optional[float] = None
 
 
 # ==========================================
@@ -209,11 +209,11 @@ def optimize_endpoint(req: PortfolioRequest):
     print("RAW OPTIMIZER RESULT:", raw_result)
 
     if raw_result.get("status") != "success":
+        msg = raw_result.get("message", "Portfolio optimization failed.")
+        code = "INSUFFICIENT_DATA" if "data" in msg.lower() else "INFEASIBLE"
         raise HTTPException(
-            status_code=400,
-            detail=raw_result.get(
-                "message", "Portfolio optimization failed."
-            )
+            status_code=422,
+            detail={"code": code, "message": msg}
         )
 
     # Select Easy or Hard result
@@ -228,12 +228,11 @@ def optimize_endpoint(req: PortfolioRequest):
 
     if result.get("status") != "success":
         print("OPTIMIZATION ERROR:", result)
-
+        msg = result.get("message", "Optimization failed.")
+        code = "INSUFFICIENT_DATA" if "data" in msg.lower() else "INFEASIBLE"
         raise HTTPException(
-            status_code=400,
-            detail=result.get(
-                "message", "Optimization failed."
-            )
+            status_code=422,
+            detail={"code": code, "message": msg}
         )
 
     # ======================================
