@@ -143,6 +143,7 @@ function App() {
   const onSubmit = (values: OptimizeFormValues) => {
     const payload = toApiRequest(values)
     setLastRequest(payload)
+    setResult(null)
     setErrorCode(null)
     optimizeMutation.mutate(payload, {
       onSuccess: (data) => {
@@ -151,6 +152,7 @@ function App() {
       },
       onError: (error) => {
         const apiError = error instanceof ApiError ? error : new ApiError('NETWORK', 'Unable to contact the optimizer.')
+        setResult(null)
         setErrorCode(apiError.code)
       },
     })
@@ -250,6 +252,8 @@ function App() {
 
   const retryOptimization = () => {
     if (!lastRequest) return
+    setResult(null)
+    setErrorCode(null)
     optimizeMutation.mutate(lastRequest, {
       onSuccess: (data) => {
         setResult(data)
@@ -257,6 +261,7 @@ function App() {
       },
       onError: (error) => {
         const apiError = error instanceof ApiError ? error : new ApiError('NETWORK', 'Unable to contact the optimizer.')
+        setResult(null)
         setErrorCode(apiError.code)
       },
     })
