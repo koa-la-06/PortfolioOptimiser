@@ -160,7 +160,7 @@ def generate_portfolio(
     manual_target_return=None,
     mode="both",
     start_date=None,
-    brokerage_fee=0.0
+    brokerage_fee=None
 ):
     """
     Quantitative Portfolio Optimization Engine.
@@ -286,7 +286,7 @@ def generate_portfolio(
 
         obj_hard = cp.Minimize(0.5 * risk_hard)
 
-        active_fee = brokerage_fee if brokerage_fee > 0 else DEFAULT_BROKERAGE_FEE
+        active_fee = DEFAULT_BROKERAGE_FEE if brokerage_fee is None else brokerage_fee
 
         base_constraints_hard = [
             cp.sum(w_hard) == 1,

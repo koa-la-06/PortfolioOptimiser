@@ -195,7 +195,7 @@ def optimize_endpoint(req: PortfolioRequest):
             manual_target_return=req.target_return,
             mode=req.model,
             start_date=start.strftime("%Y-%m-%d"),
-            brokerage_fee=req.brokerage_fee or 0.0
+            brokerage_fee=req.brokerage_fee
         )
 
     except Exception as exc:
