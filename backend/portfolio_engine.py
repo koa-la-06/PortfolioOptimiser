@@ -2,6 +2,7 @@ import pandas as pd
 import numpy as np
 import cvxpy as cp
 
+DEFAULT_BROKERAGE_FEE = 0.001  # 0.10% (10 bps) fixed fee per stock in Hard Mode
 
 def load_data(csv_path="nifty50_historical_data.csv"):
     """Load historical Nifty 50 data."""
@@ -278,8 +279,8 @@ def generate_portfolio(
         risk_hard = cp.quad_form(w_hard, Sigma_psd)
 
         obj_hard = cp.Minimize(0.5 * risk_hard)
-        brokerage_fee=brokerage_fee,
-        stock_indicator=y_hard
+
+        active_fee = brokerage_fee if brokerage_fee > 0 else DEFAULT_BROKERAGE_FEE
 
         base_constraints_hard = [
             cp.sum(w_hard) == 1,
@@ -304,7 +305,9 @@ def generate_portfolio(
             obj_hard,
             w_hard,
             risk_free_rate,
-            manual_target_return
+            manual_target_return,
+            brokerage_fee=active_fee,
+            stock_indicator=y_hard
         )
 
         response["hard_version"] = hard_result

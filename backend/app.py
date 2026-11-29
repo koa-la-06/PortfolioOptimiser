@@ -187,15 +187,16 @@ def optimize_endpoint(req: PortfolioRequest):
 
     try:
         raw_result = generate_portfolio(
-         df=df_global,
-         current_date=end.strftime("%Y-%m-%d"),
-         window_years=5,
-         K=req.max_stocks or df_global["Ticker"].nunique(),
-         allowed_sectors=req.sectors,
-         manual_target_return=req.target_return,
-         mode=req.model,
-         start_date=start.strftime("%Y-%m-%d")
-     )
+            df=df_global,
+            current_date=end.strftime("%Y-%m-%d"),
+            window_years=5,
+            K=req.max_stocks or df_global["Ticker"].nunique(),
+            allowed_sectors=req.sectors,
+            manual_target_return=req.target_return,
+            mode=req.model,
+            start_date=start.strftime("%Y-%m-%d"),
+            brokerage_fee=req.brokerage_fee or 0.0
+        )
 
     except Exception as exc:
         print("OPTIMIZER EXCEPTION:", repr(exc))
