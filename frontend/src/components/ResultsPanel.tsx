@@ -134,7 +134,7 @@ export function ResultsPanel({
     const main: Array<{ name: string; value: number; color: string }> = []
     let otherTotal = 0
 
-    items.forEach((item, index) => {
+    items.forEach((item) => {
       const weight = item.weight
       const label = 'ticker' in item ? String(item.ticker) : String(item.sector)
 
