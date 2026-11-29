@@ -28,13 +28,18 @@ def solve_single_optimization(
     # Automatic Sharpe ratio target selection
     if manual_target_return is None:
 
-        test_targets = np.linspace(0.10, 0.30, 21)
-        best_sharpe = -1
-        target_to_use = 0
+        mu_vec = returns_df.mean().values * 252
+        max_possible = float(np.max(mu_vec)) - (brokerage_fee if stock_indicator is not None else 0.0)
+        upper_bound = max(0.30, max_possible * 0.95)
+        lower_bound = min(risk_free_rate + 0.01, upper_bound * 0.5)
+
+        test_targets = np.linspace(lower_bound, upper_bound, 25)
+        best_sharpe = -1e9
+        target_to_use = None
 
         for target in test_targets:
 
-            gross_return = returns_df.mean().values * 252 @ w
+            gross_return = mu_vec @ w
 
             if stock_indicator is not None:
                 net_return = gross_return - brokerage_fee * cp.sum(stock_indicator)
@@ -48,13 +53,14 @@ def solve_single_optimization(
             try:
                 prob.solve(solver=cp.CPLEX, verbose=False)
 
-                if prob.status == "optimal":
+                if prob.status == "optimal" and prob.value is not None:
 
-                    volatility = np.sqrt(prob.value * 2)
+                    volatility = float(np.sqrt(max(prob.value * 2, 0.0)))
+                    achieved_return = float(net_return.value)
 
                     sharpe = (
-                        (target - risk_free_rate) / volatility
-                        if volatility > 0
+                        (achieved_return - risk_free_rate) / volatility
+                        if volatility > 1e-8
                         else 0.0
                     )
 
@@ -65,7 +71,7 @@ def solve_single_optimization(
             except cp.error.SolverError:
                 continue
 
-        if target_to_use == 0:
+        if target_to_use is None:
             return {
                 "status": "error",
                 "message": "Infeasible target selection."
