@@ -3,7 +3,20 @@ import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts'
 
 import type { OptimizeResponse } from '../types/api'
 
-const chartPalette = ['var(--accent)', 'var(--text-muted)', 'var(--surface-2)', 'var(--accent)', 'var(--text-muted)', 'var(--surface-2)', 'var(--accent)', 'var(--text-muted)']
+const chartPalette = [
+  '#4F46E5', // Indigo
+  '#0EA5E9', // Sky Blue
+  '#10B981', // Emerald
+  '#F59E0B', // Amber
+  '#EF4444', // Coral Red
+  '#8B5CF6', // Violet
+  '#EC4899', // Pink
+  '#14B8A6', // Teal
+  '#F97316', // Orange
+  '#6366F1', // Periwinkle
+  '#84CC16', // Lime
+  '#06B6D4', // Cyan
+]
 
 type ResultsPanelProps = {
   result: OptimizeResponse | null
@@ -130,12 +143,12 @@ export function ResultsPanel({
         return
       }
 
-      main.push({ name: label, value: weight, color: chartPalette[index % chartPalette.length] })
+      main.push({ name: label, value: weight, color: chartPalette[main.length % chartPalette.length] })
     })
 
     if (otherTotal > 0) {
-      main.push({ name: 'Other', value: otherTotal, color: '#CBD5E1' })
-    }
+  main.push({ name: 'Other', value: otherTotal, color: '#64748B' })
+}
 
     return main
   })()
