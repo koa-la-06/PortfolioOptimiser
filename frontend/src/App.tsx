@@ -383,7 +383,7 @@ function App() {
 
               {autoSharpe ? (
                 <p className="helper-text">
-                  Automatically searches the efficient frontier (10%–30%) to maximize the portfolio Sharpe ratio.
+                  Automatically sweeps candidate target returns across the efficient frontier to maximize the portfolio Sharpe ratio.
                 </p>
               ) : (
                 <>
