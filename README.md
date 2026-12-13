@@ -9,7 +9,7 @@ A full-stack decision-support tool that implements Markowitz mean-variance optim
 
 An automated **Auto-Sharpe** sweep can also search the efficient frontier for the tangency portfolio that maximizes the Sharpe ratio over a 7% risk-free rate.
 
-**Authors:** Kuppa Mahithi, Sri Hansika Chitturi, Geethika Grandhe
+**Authors:** Sri Hansika Chitturi, Kuppa Mahithi, Geethika Grandhe
 
 ---
 
