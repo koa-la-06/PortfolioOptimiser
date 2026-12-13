@@ -64,12 +64,9 @@ PortfolioOptimiser/
 
 ## Dataset
 
-The optimizer uses `nifty50_historical_data.csv`, compiled from Yahoo Finance records for **49 Nifty 50 constituents from 1999 to 2026** (over 300,000 daily observations). Each row contains the trading date, stock ticker, sector, and closing price.
-
-- Location: `backend/nifty50_historical_data.csv`
-- Repository link: https://github.com/koa-la-06/PortfolioOptimiser/blob/main/backend/nifty50_historical_data.csv
-
-If you are running from an archive that does not include the CSV, download it from the link above and place it at `PortfolioOptimiser/backend/nifty50_historical_data.csv`.
+If `nifty50_historical_data.csv` is not present already, download it from here: 
+https://github.com/koa-la-06/PortfolioOptimiser/blob/main/backend/nifty50_historical_data.csv 
+and place it in the `backend/` folder (`backend/nifty50_historical_data.csv`).
 
 ## Getting started
 
